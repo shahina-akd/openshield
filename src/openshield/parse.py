@@ -87,10 +87,12 @@ def classify_specifier(spec: str) -> SpecifierKind:
 _INSTALL_ALIASES = frozenset({
     "install", "i", "in", "ins", "inst", "insta", "instal", "add",
     "isnt", "isnta", "isntal", "isntall", "install-test", "it",
+    "install-t", "install-te", "install-tes",      # npm expands abbreviations
 })
 
 _LOCKFILE_COMMANDS = frozenset({
     "ci", "install-ci-test", "cit", "clean-install-test", "sit",
+    "ic", "si", "clean-install", "install-clean", "isntall-clean",
 })
 
 # Other npm commands. A missing entry is harmless: unknown commands pass through.
@@ -114,12 +116,25 @@ _VALUE_FLAGS = frozenset({
     "--prefix", "--registry", "--userconfig", "--globalconfig", "--cache",
     "--otp", "--tag", "--omit", "--include", "--workspace", "-w",
     "--loglevel", "--script-shell", "--node-options", "--before",
+    "-C", "-L", "--location", "--reg", "--scope", "--access", "--auth-type",
+    "--ca", "--cafile", "--cert", "--key", "--cidr", "--cpu", "--os", "--libc",
+    "--depth", "--git", "--proxy", "--https-proxy", "--noproxy",
+    "--install-strategy", "--local-address", "--lockfile-version",
+    "--logs-dir", "--logs-max", "--maxsockets", "--min-release-age", "--only",
+    "--also", "--save-prefix", "--shell", "--umask", "--user-agent",
+    "--fetch-retries", "--fetch-retry-factor", "--fetch-retry-maxtimeout",
+    "--fetch-retry-mintimeout", "--fetch-timeout",
 })
 
 
 def _advance(args: list[str], i: int) -> int:
     """Index of the next token after the flag at `i` and any value it takes."""
     return i + 2 if args[i] in _VALUE_FLAGS else i + 1
+
+
+def _kebab(token: str) -> str:
+    """npm accepts camelCase commands: installTest is install-test."""
+    return re.sub(r"[A-Z]", lambda m: "-" + m.group().lower(), token)
 
 
 def _find_subcommand(args: list[str]) -> tuple[int, str | None]:
@@ -137,8 +152,8 @@ def _find_subcommand(args: list[str]) -> tuple[int, str | None]:
         if tok.startswith("-"):
             i = _advance(args, i)
             continue
-        if tok in _KNOWN_COMMANDS:
-            return i, tok
+        if _kebab(tok) in _KNOWN_COMMANDS:
+            return i, _kebab(tok)
         i += 1
 
     # No known command: report the first non-flag token (always pass-through).

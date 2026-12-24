@@ -18,7 +18,6 @@ def fake_home(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setenv("SHELL", "/bin/zsh")
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    monkeypatch.setattr(shim, "SHIM_SOURCE", "#!/usr/bin/env bash\necho shim\n")
     return tmp_path
 
 
@@ -67,12 +66,24 @@ def test_enabling_twice_backs_up_only_the_original(rc, fake_home):
     assert saved.read_bytes() == ORIGINAL
 
 
-def test_enable_without_a_shim_script_changes_nothing(rc, fake_home, monkeypatch):
-    monkeypatch.setattr(shim, "SHIM_SOURCE", "")
-    run("enable", INTERNAL_ERROR)
+def test_enable_warns_when_only_a_virtualenv_provides_the_cli(
+        rc, tmp_path, monkeypatch):
+    """`uv run openshield enable` works, but a new terminal has no virtualenv,
+    so the shim there would refuse every install."""
+    def fake_cli(directory):
+        directory.mkdir(parents=True)
+        (directory / "openshield").write_text("")
+        (directory / "openshield").chmod(0o755)
+        return str(directory)
 
-    assert rc.read_bytes() == ORIGINAL
-    assert not (fake_home / ".openshield").exists()
+    venv = fake_cli(tmp_path / "venv" / "bin")
+    monkeypatch.setattr("sys.prefix", str(tmp_path / "venv"))
+    monkeypatch.setenv("PATH", venv)
+    assert "uv tool install" in run("enable")
+
+    elsewhere = fake_cli(tmp_path / "local" / "bin")
+    monkeypatch.setenv("PATH", f"{venv}{os.pathsep}{elsewhere}")
+    assert "uv tool install" not in run("enable")
 
 
 def test_enable_in_an_unknown_shell_changes_nothing(rc, fake_home, monkeypatch):

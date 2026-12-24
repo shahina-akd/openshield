@@ -25,11 +25,6 @@ def intercept():
 @app.command()
 def enable():
     """Install the npm shim and add it to PATH in the shell's startup file."""
-    if not shim.SHIM_SOURCE:
-        typer.echo("[!!] the npm shim is not written yet -- nothing was changed",
-                   err=True)
-        raise typer.Exit(code=INTERNAL_ERROR)
-
     rc = shim.rc_path()
     if rc is None:
         typer.echo("[!!] unrecognised shell (supported: zsh, bash) -- "
@@ -50,6 +45,10 @@ def enable():
                else f"added the openshield block to {rc}")
     if saved:
         typer.echo(f"backup: {saved}")
+    if shim.cli_on_path() is None:
+        typer.echo("\n[!!] a new terminal will not find the openshield command, so "
+                   "npm installs there\n     will be refused. To fix it, from the "
+                   "openshield repo:\n\n    uv tool install --editable .", err=True)
     if not shim.is_active():
         typer.echo(f"\nNOT ACTIVE IN THIS SHELL YET -- open a new terminal, or:"
                    f"\n\n    source {rc}")

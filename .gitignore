@@ -1,6 +1,7 @@
 # Python bytecode/cache
 __pycache__/
 *.py[cod]
+./src/openshield/__pycache__
 
 # Pytest cache
 .pytest_cache/

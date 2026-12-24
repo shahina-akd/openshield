@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -148,10 +149,63 @@ def latest_backup(rc: Path) -> Path | None:
 
 # ------------------------------- the shim file --------------------------------
 
-# The bash script that `enable` installs. Written in Step 2.6; until then it is
-# empty and `enable` refuses, since a shim that cannot find the real npm would
-# break npm in every new terminal.
-SHIM_SOURCE = ""
+# The script that `enable` installs. Bash rather than Python so that the bypass
+# and commands such as `npm run dev` never depend on, or wait for, Python.
+SHIM_SOURCE = r'''#!/usr/bin/env bash
+# openshield shim: decides whether an npm command needs reviewing.
+set -f    # PATH entries are split below and must not be glob-expanded
+
+# The first npm on PATH that is not this file. Compared by identity (-ef), not
+# by spelling: a trailing slash or a symlink would defeat a string comparison,
+# and a shim that finds itself is a fork bomb.
+real_npm() {
+  local dir IFS=:
+  for dir in $PATH; do
+    [ -n "$dir" ] && [ -f "$dir/npm" ] && [ -x "$dir/npm" ] || continue
+    [ "$dir/npm" -ef "$0" ] && continue
+    printf '%s\n' "$dir/npm"
+    return
+  done
+}
+NPM="$(real_npm)"
+[ -z "$NPM" ] && { echo "openshield: real npm not found on PATH" >&2; exit 20; }
+
+# 1. The bypass comes first, so it works even when the Python side is broken.
+if [ "$OPENSHIELD_BYPASS" = "1" ]; then exec "$NPM" "$@"; fi
+
+# 2. Find the verb. Only flags known to take no value are skipped. After any
+#    other flag the next word may be its value (`npm -C docs install axios`),
+#    so the verb is unknown and Python decides.
+verb="" words=0
+for arg in "$@"; do
+  case "$arg" in
+    --*=*|-s|--silent|-q|--quiet|-d|-dd|-ddd|--verbose) ;;
+    -*) [ -z "$verb" ] && verb="?" ;;
+    *)  words=1; [ -z "$verb" ] && verb="$arg" ;;
+  esac
+done
+
+# No words at all: bare `npm`, `npm --version`.
+[ "$words" = 0 ] && exec "$NPM" "$@"
+
+# 3. An allowlist of verbs that never install. A verb missing from this list
+#    costs a Python start; one missing from a list of install verbs would be an
+#    unreviewed install.
+case "$verb" in
+  run|run-script|rum|urn|test|t|tst|start|stop|restart|ls|list|la|ll \
+  |view|v|info|show|search|s|se|find|outdated|why|explain|help|ping|whoami \
+  |version|config|c|root|prefix|docs|home|repo)
+    exec "$NPM" "$@" ;;
+esac
+
+# 4. Everything else is reviewed, or refused if it cannot be.
+if ! type -P openshield >/dev/null; then
+  echo "openshield: the CLI is not on PATH; refusing to install unreviewed." >&2
+  echo "            to run npm anyway:  OPENSHIELD_BYPASS=1 npm $*" >&2
+  exit 20
+fi
+exec openshield intercept -- "$@"
+'''
 
 
 def write_shim(contents: str) -> Path:
@@ -181,6 +235,18 @@ def remove_shim() -> bool:
 def is_installed() -> bool:
     """The shim exists on disk."""
     return shim_path().exists()
+
+
+def cli_on_path() -> str | None:
+    """Where a new terminal would find the openshield command, or None.
+
+    The running environment's own bin directory is ignored: `uv run` and an
+    activated virtualenv add it to PATH, but a new terminal will not have it.
+    """
+    own = Path(sys.prefix) / "bin"
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    return shutil.which("openshield", path=os.pathsep.join(
+        entry for entry in entries if entry and Path(entry) != own))
 
 
 def is_active() -> bool:
