@@ -156,7 +156,7 @@ def _old_db(home, mp):
     (_no_backup, "backup", "warn", "no copy"),
     (_no_cli, "openshield on PATH", "fail", "refuse every install"),
     (_venv_cli, "openshield on PATH", "warn", "virtualenv"),
-    (_no_token, "github token", "warn", "60"),
+    (_no_token, "github token", "warn", "evidence is skipped"),
     (_bad_db, "database", "fail", "unreadable"),
     (_old_db, "database", "fail", "decisions.trust_score"),
 ])

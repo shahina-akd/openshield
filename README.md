@@ -66,12 +66,9 @@ openshield disable                            # turns it off
 ```
 
 `enable` puts a small script named `npm` ahead of the real one on your `PATH`,
-by adding three lines to `~/.zshrc` (or `~/.bash_profile`). It backs the file up
-first, and `disable` removes exactly what was added.
-
-> **bash users:** if you have a `~/.profile` but no `~/.bash_profile`, create a
-> `~/.bash_profile` that sources it before running `enable`. Otherwise the file
-> `enable` creates makes bash ignore your `~/.profile`.
+by adding three lines to your shell's startup file: `~/.zshrc`, or for bash
+whichever of `~/.bash_profile`, `~/.bash_login` and `~/.profile` it already
+reads. It backs the file up first, and `disable` removes exactly what was added.
 
 ### See what it is doing
 
@@ -139,7 +136,8 @@ Responses are cached in SQLite for 24 hours. Failures are never cached.
 
 ## What it remembers
 
-Decisions apply to one exact version in one project.
+Decisions apply to one exact version in one project. Approvals can cover every
+project if you set `approval_scope = "global"`.
 
 - **An approval lasts 90 days.** Until then, that version installs without
   asking, and OpenShield says it was not re-checked.
@@ -157,8 +155,10 @@ Decisions apply to one exact version in one project.
 ```toml
 offline_policy        = "fail-closed"   # or "fail-open"
 noninteractive_policy = "deny"          # or "allow"
+unresolvable_policy   = "prompt"        # or "deny", "allow"
 cache_ttl_hours       = 24
 decision_ttl_days     = 90              # how long an approval lasts
+approval_scope        = "project"       # or "global"
 ```
 
 ```bash
@@ -181,7 +181,7 @@ file.
 | `0` | approved and installed, or passed through |
 | `10` | you rejected it |
 | `11` | blocked by an earlier rejection |
-| `12` | blocked by policy: every source failed, or there was no terminal to ask at |
+| `12` | blocked by policy: every source failed, there was no terminal to ask at, or the package cannot be reviewed and `unresolvable_policy` is `deny` |
 | `20` | OpenShield could not do its job; nothing was installed |
 
 After an approval, the exit code is npm's own.

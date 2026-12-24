@@ -1,5 +1,6 @@
 """The `enable` and `disable` commands, always against a fake HOME."""
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,66 @@ def test_disable_explains_a_stale_npm_path_only_in_an_active_shell(rc, monkeypat
     run("enable")
     monkeypatch.setenv("PATH", f"{shim.shim_dir()}{os.pathsep}/usr/bin")
     assert "hash -r" in run("disable")
+
+
+# ---------------------------------- bash --------------------------------------
+
+BASH_FILES = [".bash_profile", ".bash_login", ".profile"]
+
+
+def login_shell(home, command):
+    return subprocess.run(["/bin/bash", "-lc", command], capture_output=True,
+                          text=True, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}
+                          ).stdout.strip()
+
+
+@pytest.mark.parametrize("name", BASH_FILES)
+def test_bash_keeps_reading_the_startup_file_it_already_had(
+        fake_home, monkeypatch, name):
+    """bash reads only the first of these that exists. Creating .bash_profile
+    next to a .profile would silently drop the user's settings."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    original = b"export MINE=kept\n"
+    (fake_home / name).write_bytes(original)
+    run("enable")
+
+    assert [n for n in BASH_FILES if (fake_home / n).exists()] == [name]
+    assert login_shell(fake_home, "echo $MINE") == "kept"
+    assert str(shim.shim_dir()) in login_shell(fake_home, "echo $PATH")
+
+    run("disable")
+    assert (fake_home / name).read_bytes() == original
+
+
+def test_bash_with_no_startup_file_gets_a_bash_profile(fake_home, monkeypatch):
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    run("enable")
+    assert (fake_home / ".bash_profile").exists()
+    run("disable")
+    assert not (fake_home / ".bash_profile").exists()
+
+
+def test_disable_finds_the_block_after_the_startup_file_changed(
+        rc, fake_home, monkeypatch):
+    """Switched from zsh to bash, then added a .bash_profile."""
+    run("enable")
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    (fake_home / ".profile").write_bytes(b"A=1\n")
+    run("enable")
+    (fake_home / ".bash_profile").write_bytes(b"B=1\n")
+
+    monkeypatch.setenv("SHELL", "/usr/local/bin/fish")
+    run("disable")
+    assert rc.read_bytes() == ORIGINAL
+    assert (fake_home / ".profile").read_bytes() == b"A=1\n"
+    assert (fake_home / ".bash_profile").read_bytes() == b"B=1\n"
+
+
+def test_one_damaged_file_does_not_stop_the_others_being_restored(
+        rc, fake_home, monkeypatch):
+    run("enable")
+    (fake_home / ".profile").write_bytes(shim.START + b"\n")
+    monkeypatch.setattr(shim, "_RC_FOR_SHELL",
+                        {"bash": (".profile",), "zsh": (".zshrc",)})
+    run("disable", INTERNAL_ERROR)
+    assert rc.read_bytes() == ORIGINAL

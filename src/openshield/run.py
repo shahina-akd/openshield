@@ -18,7 +18,7 @@ from .render import (
 from .resolve import resolve_all
 from .score import score
 from . import config
-from .decisions import audit, get_decision, save_decision
+from .decisions import GLOBAL, audit, get_decision, save_decision
 from .project import current_path, current_project
 
 
@@ -68,12 +68,17 @@ def _intercept(argv: list[str]) -> int:
 
     approved = [ref for ref, d in decisions.items()
                 if d is not None and d.action == "approve"]
-    if refs and len(approved) == len(refs) and not _has_unresolvable(results):
-        # Every package is already approved within the TTL. Say that it was
-        # not re-checked, since new advisories would not be seen.
+    unresolvable = [r for r in results if isinstance(r, Unresolvable)]
+    if len(approved) == len(refs) and _allowed_unreviewed(unresolvable):
+        # Nothing left to ask about. Say what was not checked, since new
+        # advisories would not be seen.
         for ref in approved:
             print(render_remembered(ref, decisions[ref]))
             audit("remembered", ref=ref, project=project)
+        for item in unresolvable:
+            print(render_unresolvable(item))
+            print("     installing anyway (unresolvable_policy: allow)")
+            audit("unreviewed", project=project, detail=item.specifier)
         return run_npm(inv.npm_args)
 
     evidence = collect(refs)
@@ -112,6 +117,13 @@ def _intercept(argv: list[str]) -> int:
             audit("policy_block", detail="offline: every source failed")
             return POLICY_BLOCKED
 
+    if unresolvable and config.get("unresolvable_policy") == "deny":
+        print("\n[!!] could not be reviewed: "
+              f"{', '.join(u.specifier for u in unresolvable)} -- refusing "
+              "(unresolvable_policy: deny)")
+        audit("policy_block", project=project, detail="unresolvable")
+        return POLICY_BLOCKED
+
     if not is_interactive():
         if config.get("noninteractive_policy") != "allow":
             print("\n[!!] no TTY -- refusing (noninteractive_policy: deny)")
@@ -131,10 +143,16 @@ def _intercept(argv: list[str]) -> int:
 
 # ------------------------------- helpers --------------------------------------
 
-def _has_unresolvable(results) -> bool:
-    """Unresolvable specifiers must always be shown, even when every
-    resolvable package is already approved."""
-    return any(isinstance(r, Unresolvable) for r in results)
+def _allowed_unreviewed(unresolvable) -> bool:
+    """Whether these may be installed without asking.
+
+    `allow` covers forms OpenShield does not review, such as local paths and
+    ranges. A failed lookup is not a form: the package might be reviewable, or
+    not exist, so it is always asked about.
+    """
+    return not unresolvable or (
+        config.get("unresolvable_policy") == "allow"
+        and all(u.reason not in ("network", "not_found") for u in unresolvable))
 
 
 def _record_all(refs, project, action, assessments) -> None:
@@ -149,10 +167,15 @@ def _record_all(refs, project, action, assessments) -> None:
         audit("reject", detail=f"not persisted ({len(refs)} packages)")
         return
 
+    # Only approvals can be global. A rejection never expires, so blocking a
+    # package in every project should not be a side effect of a setting.
+    is_global = action == "approve" and config.get("approval_scope") == "global"
+
     for ref in refs:
         assessment = assessments.get(ref)
         save_decision(
-            ref, project, action,
+            ref, GLOBAL if is_global else project, action,
+            is_global=is_global,
             trust_score=assessment.score if assessment else None,
             scoring_version=assessment.scoring_version if assessment else None,
             project_path=str(current_path()),

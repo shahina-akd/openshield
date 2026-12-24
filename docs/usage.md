@@ -26,8 +26,9 @@ openshield doctor      # confirm it works
 ```
 
 `enable` installs a script at `~/.openshield/shims/npm` and adds three lines to
-`~/.zshrc` or `~/.bash_profile` that put it first on your `PATH`. Your startup
-file is copied to `~/.openshield/backups/` before it is changed.
+your startup file that put it first on your `PATH`. That is `~/.zshrc`, or for
+bash the one it already reads: `~/.bash_profile`, `~/.bash_login` or `~/.profile`.
+The file is copied to `~/.openshield/backups/` before it is changed.
 
 | To stop reviewing | Use | Takes effect |
 | --- | --- | --- |
@@ -130,7 +131,7 @@ incomplete evidence can never look clean.
 | `0` | ran — npm's own exit code is passed through |
 | `10` | you said no |
 | `11` | blocked by a remembered rejection |
-| `12` | refused by policy — every source failed, or no terminal to ask at |
+| `12` | refused by policy — every source failed, no terminal to ask at, or `unresolvable_policy` is `deny` |
 | `14` | reserved for the edit action *(M3)* |
 | `20` | OpenShield could not do its job; `doctor` also uses it when a check fails |
 
@@ -146,12 +147,20 @@ On approve, OpenShield exits with **npm's** code, so `&&` chains behave.
 | --- | --- | --- |
 | `offline_policy` | `fail-closed` | refuse if every source fails |
 | `noninteractive_policy` | `deny` | no TTY → don't install |
+| `unresolvable_policy` | `prompt` | what to do about something that can't be pinned to a version |
 | `cache_ttl_hours` | `24` | how long fetched evidence is reused |
 | `decision_ttl_days` | `90` | how long an approval lasts |
+| `approval_scope` | `project` | `global` makes new approvals count in every project |
 
-`unresolvable_policy` and `approval_scope` also appear in the config file, but
-**nothing reads them yet**. Packages that can't be pinned to a version always
-prompt, and decisions always apply to one project.
+`unresolvable_policy` covers ranges, tags, local paths, git URLs and tarballs:
+
+- `prompt` shows it and asks.
+- `deny` refuses the whole command.
+- `allow` installs it unreviewed, with a notice. Other packages in the command are
+  still reviewed, and a package that wasn't found is still asked about.
+
+With `approval_scope = "global"`, rejections still apply to one project only.
+Switching back to `project` doesn't undo global approvals you already gave.
 
 Fail-closed is the default because the alternative installs unreviewed code,
 and the cost of the default is running the command again with

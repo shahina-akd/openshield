@@ -14,7 +14,7 @@ DEFAULTS: dict[str, Any] = {
 
     "cache_ttl_hours": 24,
 
-    # Reserved for decision storage.
+    # Decision memory.
     "decision_ttl_days": 90,
     "approval_scope": "project",
 }
@@ -50,14 +50,16 @@ offline_policy = "fail-closed"
 noninteractive_policy = "deny"
 
 # What to do about a specifier that cannot be resolved to an exact version
-# (a range, a local path, a git URL). prompt (default) surfaces it and asks.
+# (a range, a local path, a git URL). prompt (default) shows it and asks; deny
+# refuses the command; allow installs it unreviewed, without asking about it.
 unresolvable_policy = "prompt"
 
 # How long a cached response stays usable.
 cache_ttl_hours = 24
 
-# How long an approval is remembered, and whether it applies to this
-# project or everywhere.
+# How many days an approval is remembered, and whether it applies to this
+# project ("project") or everywhere ("global"). Rejections never expire and
+# always apply to one project.
 decision_ttl_days = 90
 approval_scope = "project"
 '''

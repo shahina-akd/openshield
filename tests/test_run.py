@@ -253,3 +253,86 @@ def test_a_bypass_records_an_audit_row_and_runs_npm(decisions, monkeypatch,
 
     assert npm_calls
     assert "bypass" in decisions.events()
+
+
+# ------------------------------ unresolvable_policy ---------------------------
+
+LOCAL = ["npm", "install", "./local"]
+MIXED = ["npm", "install", "axios@1.7.2", "./local"]
+
+
+@pytest.fixture
+def policy(monkeypatch):
+    return lambda value: monkeypatch.setenv("OPENSHIELD_UNRESOLVABLE_POLICY", value)
+
+
+@pytest.mark.parametrize("argv", [LOCAL, MIXED])
+def test_deny_refuses_what_cannot_be_reviewed(
+        argv, policy, decisions, route_counts, npm_calls, never_prompted, capsys):
+    policy("deny")
+    decisions.approve(AXIOS)
+    assert run_intercept(argv) == POLICY_BLOCKED
+    assert npm_calls == []
+    assert "./local" in capsys.readouterr().out
+
+
+def test_allow_installs_the_unreviewable_without_asking_but_says_so(
+        policy, decisions, npm_calls, never_prompted, capsys):
+    policy("allow")
+    assert run_intercept(LOCAL) == OK
+    assert npm_calls == [["install", "./local"]]
+    assert "unresolvable_policy: allow" in capsys.readouterr().out
+    assert decisions.events() == ["unreviewed"]
+
+
+def test_allow_still_asks_about_a_reviewable_package(
+        policy, decisions, route_counts, answer_no, npm_calls):
+    policy("allow")
+    assert run_intercept(MIXED) == REJECTED
+    assert npm_calls == []
+
+
+def test_allow_does_not_override_a_rejection(
+        policy, decisions, route_counts, npm_calls, never_prompted):
+    policy("allow")
+    decisions.reject(AXIOS)
+    assert run_intercept(MIXED) == PRIOR_REJECTION
+
+
+def test_allow_does_not_cover_a_package_that_was_not_found(
+        policy, decisions, route_counts, answer_no, npm_calls):
+    policy("allow")
+    assert run_intercept(["npm", "install", "axios@99.0.0"]) == REJECTED
+    assert npm_calls == []
+
+
+def test_allow_does_not_cover_an_unreachable_registry(
+        policy, never_npm, never_prompted, respx_mock):
+    policy("allow")
+    respx_mock.get(url__regex=r".*registry\.npmjs\.org/.*").respond(503)
+    assert run_intercept(["npm", "install", "axios"]) == POLICY_BLOCKED
+
+
+# -------------------------------- approval_scope ------------------------------
+
+@pytest.fixture
+def global_scope(monkeypatch):
+    monkeypatch.setenv("OPENSHIELD_APPROVAL_SCOPE", "global")
+
+
+def test_a_global_approval_is_remembered_in_another_project(
+        global_scope, two_projects, route_counts, answer_yes, npm_calls, monkeypatch):
+    run_intercept(["npm", "install", "axios@1.7.2"])
+    two_projects.use(two_projects.b)
+    before = route_counts.collectors()
+    run_intercept(["npm", "install", "axios@1.7.2"])
+    assert route_counts.collectors() == before
+
+
+def test_a_rejection_stays_in_its_project_under_global_scope(
+        global_scope, two_projects, route_counts, answer_no, monkeypatch):
+    install = ["npm", "install", "lodash@4.17.11"]
+    assert run_intercept(install) == REJECTED
+    assert run_intercept(install) == PRIOR_REJECTION
+    two_projects.use(two_projects.b)
+    assert run_intercept(install) == REJECTED

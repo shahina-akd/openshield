@@ -23,7 +23,12 @@ CREATED = b" +created"    # the rc file did not exist; we made it
 
 EXPORT = b'export PATH="$HOME/.openshield/shims:$PATH"'
 
-_RC_FOR_SHELL = {"zsh": ".zshrc", "bash": ".bash_profile"}
+# In the order each shell looks. A bash login shell reads only the first of its
+# three that exists, so creating .bash_profile would silence a .profile.
+_RC_FOR_SHELL = {
+    "zsh": (".zshrc",),
+    "bash": (".bash_profile", ".bash_login", ".profile"),
+}
 
 
 # --------------------------------- paths --------------------------------------
@@ -45,14 +50,28 @@ def shim_path() -> Path:
 
 
 def rc_path() -> Path | None:
-    """The shell's startup file, or None if we do not recognise the shell.
+    """The startup file the shell reads, or None if we do not recognise the
+    shell. If there is none yet, the one to create.
 
     Guessing a config file for a shell we do not understand is how you corrupt
     somebody's fish setup. None means "print the line and change nothing".
     """
     shell = Path(os.environ.get("SHELL", "")).name
-    name = _RC_FOR_SHELL.get(shell)
-    return home() / name if name else None
+    names = _RC_FOR_SHELL.get(shell)
+    if names is None:
+        return None
+    candidates = [home() / name for name in names]
+    return next((rc for rc in candidates if rc.exists()), candidates[0])
+
+
+def modified_rc_files() -> list[Path]:
+    """Every startup file containing our block, for any shell.
+
+    Not just rc_path(): the user may have switched shells, or created a
+    .bash_profile that takes precedence, since running `enable`.
+    """
+    candidates = [home() / name for names in _RC_FOR_SHELL.values() for name in names]
+    return [rc for rc in candidates if block_count(rc)]
 
 
 # ------------------------------- the rc block ---------------------------------

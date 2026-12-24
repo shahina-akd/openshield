@@ -201,8 +201,8 @@ def _check_cli() -> Check:
 def _check_token() -> Check:
     if token_configured():
         return Check("github token", "ok", "set")
-    return Check("github token", "warn", "not set, so GitHub allows only 60 "
-                 "requests an hour", f"optional: export {TOKEN_ENV}=...")
+    return Check("github token", "warn", "not set, so GitHub evidence is skipped",
+                 f"optional: export {TOKEN_ENV}=...")
 
 
 def _check_database() -> Check:

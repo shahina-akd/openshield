@@ -69,17 +69,12 @@ def disable():
     removed = shim.remove_shim()
     typer.echo("removed the shim" if removed else "no shim was installed")
 
-    rc = shim.rc_path()
-    if rc is None:
-        typer.echo("[!!] unrecognised shell -- no startup file was changed. If "
-                   "you enabled openshield from\n     zsh or bash, run disable "
-                   "from there too", err=True)
+    modified = shim.modified_rc_files()
+    if not modified:
+        typer.echo("no openshield block in any startup file")
+    results = [_remove_block(rc) for rc in modified]
+    if not all(results):
         raise typer.Exit(code=INTERNAL_ERROR)
-
-    if shim.block_count(rc) == 0:
-        typer.echo(f"no openshield block in {rc}")
-    else:
-        _remove_block(rc)
 
     if removed and shim.is_active():
         # The directory stays on this shell's PATH, but without the shim npm
@@ -90,8 +85,9 @@ def disable():
                    "Open a new terminal, or:\n\n    hash -r")
 
 
-def _remove_block(rc) -> None:
-    """Remove the block from `rc` and report only what was verified."""
+def _remove_block(rc) -> bool:
+    """Remove the block from `rc` and report only what was verified. False if
+    it could not be removed."""
     try:
         shim.disable_block(rc)
         problem = "its markers are damaged" if shim.block_count(rc) else None
@@ -102,11 +98,11 @@ def _remove_block(rc) -> None:
                    f"{problem}\n     delete the lines from "
                    f"\"{shim.START.decode()}\" to \"{shim.END.decode()}\" by hand",
                    err=True)
-        raise typer.Exit(code=INTERNAL_ERROR)
+        return False
 
     if not rc.exists():
         typer.echo(f"removed {rc}, which openshield had created")
-        return
+        return True
 
     typer.echo(f"removed the openshield block from {rc}")
     saved = shim.latest_backup(rc)
@@ -115,6 +111,7 @@ def _remove_block(rc) -> None:
     elif saved:
         typer.echo("startup file differs from the backup, so it was edited after "
                    f"enable;\nthose edits were kept. Backup: {saved}")
+    return True
 
 
 @app.command()
