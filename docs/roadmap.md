@@ -2,13 +2,14 @@
 
 [← back to index](index.md)
 
-**M1 complete.** 804 tests.
+**M2 is built.** The last step is a week of daily use.
 
 | | | |
 | --- | --- | --- |
 | **M0** | pipeline end to end, `check` + `intercept`, OSV | done |
 | **M1** | npm + GitHub evidence, async, caching, real weights, config | done |
-| **M2** | `PATH` shim + decision memory — `enable` / `disable` / `doctor` | next |
+| **M2** | `PATH` shim + decision memory — `enable` / `disable` / `status` / `doctor` / `history` | built, trial week next |
+| next | review the other commands that download packages, see below | |
 | M3 | rich output, `--json`, **edit**: offer the fixed version and re-check it | |
 | M4 | LLM explanation of the evidence — explains only, never scores | |
 | later | PyPI, transitive deps, malware feeds, Linux/Windows | |
@@ -26,20 +27,16 @@ one. The two ship together or neither does.
 
 ---
 
-## Three levels of "off"
+## Commands that still get past it
 
-Being designed into M2, because a tool you can't turn off is one you hesitate
-to turn on.
+| | Plan |
+| --- | --- |
+| `npx`, `npm exec`, `npm init <name>` | review unless already installed; `npx` needs its own shim |
+| `npm link <name>` | review if it isn't installed globally |
+| `npm update`, `npm audit fix` | work out what would change first, then review that |
 
-| | Scope | Takes effect |
-| --- | --- | --- |
-| `OPENSHIELD_BYPASS=1 npm install …` | one command | **immediately** |
-| `openshield disable` | durable, all shells | **next shell session** |
-| uninstall | permanent | immediately |
-
-A `PATH` shim can't be removed from a shell that already resolved it, so
-`disable` cannot take effect in the shell you type it in. The tool has to say
-so plainly — the moment you want an escape hatch is the moment it blocked you.
+The first row matters most: those commands run what they download straight away,
+so one mistyped name is enough.
 
 ---
 

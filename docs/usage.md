@@ -4,13 +4,74 @@
 
 ## Commands
 
+| | |
+| --- | --- |
+| `openshield enable` | review every npm install from now on |
+| `openshield disable` | stop, and restore your startup file |
+| `openshield status` | is it on in this terminal, and what does it remember? |
+| `openshield doctor` | check every part of the setup, with a fix for each problem |
+| `openshield history` | decisions that apply in this project; `--all` for every project |
+| `openshield history --revoke <package>` | undo a decision |
+| `openshield check <package>` | analyse only; never prompts, never installs |
+| `openshield intercept -- npm install …` | review one install without `enable` |
+| `openshield config` | show effective settings and where each came from |
+
+---
+
+## Turning it on and off
+
 ```bash
-openshield check <package>              # analyse only, install nothing
-openshield intercept -- npm install …   # analyse, then ask
-openshield config                       # show effective settings
+openshield enable      # then open a new terminal
+openshield doctor      # confirm it works
 ```
 
-`check` is read-only and never prompts. `intercept` is the full loop.
+`enable` installs a script at `~/.openshield/shims/npm` and adds three lines to
+`~/.zshrc` or `~/.bash_profile` that put it first on your `PATH`. Your startup
+file is copied to `~/.openshield/backups/` before it is changed.
+
+| To stop reviewing | Use | Takes effect |
+| --- | --- | --- |
+| one command | `OPENSHIELD_BYPASS=1 npm install …` | immediately |
+| everything | `openshield disable` | immediately, see below |
+
+After `disable`, an open **bash** terminal may say `No such file or directory` for
+npm, because it remembers the old location. Run `hash -r` or open a new terminal.
+zsh recovers by itself.
+
+The bypass needs neither Python nor the `openshield` command, so it works even
+when OpenShield is broken. It must be exactly `1`.
+
+### What gets reviewed
+
+| | |
+| --- | --- |
+| **Reviewed** | `npm install <package>` and its spellings: `i`, `add`, `install-test`, typos such as `isntall` |
+| **Passed through with a notice** | `npm install` with no package, `npm ci` |
+| **Passed through silently** | `npm run`, `test`, `ls` and other commands that install nothing |
+| **Not reviewed yet, no notice** | `npm exec`, `init <name>`, `link <name>`, `update`, `audit fix`, and `npx` |
+
+---
+
+## What it remembers
+
+A decision covers one exact version in one project. Version `1.7.3` is a new
+question even if you approved `1.7.2`.
+
+| | Lasts | Next time |
+| --- | --- | --- |
+| approved | 90 days | installs without asking, and says it was not re-checked |
+| rejected | until revoked | blocked, exit code `11` |
+
+If a command names several packages, OpenShield skips the question only when all
+of them are approved, and refuses if any one was rejected. Saying no to several
+packages at once is not remembered, since you may have objected to only one.
+
+```bash
+openshield history --revoke npm:lodash@4.17.11
+```
+
+Run this in the project the decision belongs to. Undoing a rejection asks you to
+confirm, because it removes a protection. Undoing an approval does not.
 
 ---
 
@@ -68,10 +129,10 @@ incomplete evidence can never look clean.
 | --- | --- |
 | `0` | ran — npm's own exit code is passed through |
 | `10` | you said no |
-| `11` | blocked by a remembered rejection *(M2)* |
-| `12` | refused by policy — offline, no TTY, or unresolvable |
+| `11` | blocked by a remembered rejection |
+| `12` | refused by policy — every source failed, or no terminal to ask at |
 | `14` | reserved for the edit action *(M3)* |
-| `20` | OpenShield itself broke |
+| `20` | OpenShield could not do its job; `doctor` also uses it when a check fails |
 
 On approve, OpenShield exits with **npm's** code, so `&&` chains behave.
 
@@ -85,15 +146,21 @@ On approve, OpenShield exits with **npm's** code, so `&&` chains behave.
 | --- | --- | --- |
 | `offline_policy` | `fail-closed` | refuse if every source fails |
 | `noninteractive_policy` | `deny` | no TTY → don't install |
-| `unresolvable_policy` | `prompt` | can't pin a version → ask anyway |
-| `cache_ttl_hours` | `24` | |
+| `cache_ttl_hours` | `24` | how long fetched evidence is reused |
+| `decision_ttl_days` | `90` | how long an approval lasts |
+
+`unresolvable_policy` and `approval_scope` also appear in the config file, but
+**nothing reads them yet**. Packages that can't be pinned to a version always
+prompt, and decisions always apply to one project.
 
 Fail-closed is the default because the alternative installs unreviewed code,
-and the cost of the default is typing `npm install` yourself.
+and the cost of the default is running the command again with
+`OPENSHIELD_BYPASS=1`.
 
 ### GitHub token
 
-Optional. Raises the rate limit from 60/hr to 5000/hr.
+Optional, but without it there is no GitHub evidence: OpenShield doesn't use
+GitHub anonymously, because the limit is only 60 requests an hour.
 
 ```bash
 export OPENSHIELD_GITHUB_TOKEN=ghp_...

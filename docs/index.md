@@ -23,26 +23,25 @@ flowchart LR
 ```
 
 **The pause is the product.** Everything else exists to make it worth the two
-seconds. Nothing is ever installed without you saying so.
+seconds. Once you've approved a version, it isn't asked about again for 90 days.
 
 ---
 
 ## Try it
 
 ```bash
-# read-only — analyses, installs nothing
-uv run openshield check axios
-uv run openshield check lodash@4.17.11
+# from the repo: put openshield on your PATH
+uv tool install --editable .
 
-# the full loop — analyses, then asks
-uv run openshield intercept -- npm install axios
+# read-only: analyses, installs nothing
+openshield check axios
+
+# review every npm install from now on (open a new terminal afterwards)
+openshield enable
+openshield doctor
 ```
 
-A handy alias while there's no shim yet:
-
-```bash
-alias ni='openshield intercept -- npm install'
-```
+Changed your mind? `openshield disable` puts everything back.
 
 ---
 
@@ -58,7 +57,9 @@ Read these. They're true of the finished tool, not just today.
    Anything calling npm by absolute path bypasses it.
 4. **Lockfile installs aren't reviewed.** Bare `npm install` and `npm ci` pass
    through with a notice. This is the biggest gap.
-5. **Scores order your attention.** The evidence underneath is the real output.
+5. **`npx`, `npm exec`, `npm init <name>`, `npm link` and `npm update` aren't
+   reviewed yet.** Neither are yarn, pnpm or bun.
+6. **Scores order your attention.** The evidence underneath is the real output.
 
 ---
 

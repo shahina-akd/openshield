@@ -6,7 +6,8 @@ OpenShield resolves what you are about to install to exact versions, collects
 public evidence about those versions, computes a reproducible risk score, shows
 you both, and waits for a decision.
 
-Then it runs the install, or runs nothing.
+Then it runs the install, or runs nothing. It remembers what you decided, so it
+does not ask about the same version twice.
 
 ---
 
@@ -25,13 +26,16 @@ actually getting.
 
 ## Install
 
-Requires Python 3.11+ and macOS.
+Requires macOS, Python 3.11+, [uv](https://docs.astral.sh/uv/), and zsh or bash.
 
 ```bash
-git clone https://github.com/<you>/openshield
+git clone https://github.com/shahina-akd/openshield
 cd openshield
-uv sync
+uv tool install --editable .
 ```
+
+This puts `openshield` on your `PATH` in every terminal, which interception
+depends on. `uv sync` alone installs it only inside the project's virtualenv.
 
 Optional, but recommended — without a GitHub token the repository collector is
 skipped, because anonymous access allows only 60 requests an hour:
@@ -46,25 +50,42 @@ A token needs no scopes. It reads public repository metadata only.
 
 ## Usage
 
-### Review a package without installing anything
+### Review every install automatically
 
 ```bash
-uv run openshield check axios@1.7.2
+openshield enable
 ```
 
-`check` is read-only. It never runs npm.
-
-### Review, then install if you approve
+Open a new terminal and use npm as usual. Installs are reviewed first; commands
+such as `npm run dev` and `npm ls` go straight to npm.
 
 ```bash
-uv run openshield intercept -- npm install axios@1.7.2
+npm install axios@1.7.2                       # reviewed, then asks
+OPENSHIELD_BYPASS=1 npm install axios@1.7.2   # skips the review once
+openshield disable                            # turns it off
 ```
 
-A convenient alias:
+`enable` puts a small script named `npm` ahead of the real one on your `PATH`,
+by adding three lines to `~/.zshrc` (or `~/.bash_profile`). It backs the file up
+first, and `disable` removes exactly what was added.
+
+> **bash users:** if you have a `~/.profile` but no `~/.bash_profile`, create a
+> `~/.bash_profile` that sources it before running `enable`. Otherwise the file
+> `enable` creates makes bash ignore your `~/.profile`.
+
+### See what it is doing
 
 ```bash
-alias ni='uv run --directory /path/to/openshield openshield intercept -- npm install'
-ni axios@1.7.2
+openshield status     # is it on, and what does it remember?
+openshield doctor     # what is wrong, and how to fix it
+openshield history    # what you decided, and the score at the time
+```
+
+### Review without turning it on
+
+```bash
+openshield check axios@1.7.2                       # read-only, never runs npm
+openshield intercept -- npm install axios@1.7.2    # one reviewed install
 ```
 
 ### Example output
@@ -116,6 +137,19 @@ Responses are cached in SQLite for 24 hours. Failures are never cached.
 
 ---
 
+## What it remembers
+
+Decisions apply to one exact version in one project.
+
+- **An approval lasts 90 days.** Until then, that version installs without
+  asking, and OpenShield says it was not re-checked.
+- **A rejection does not expire.** The package is blocked on sight until you undo
+  it with `openshield history --revoke npm:lodash@4.17.11`.
+- **Rejecting several packages at once is not remembered**, because you may have
+  objected to only one of them.
+
+---
+
 ## Configuration
 
 `~/.openshield/config.toml`, with environment variables taking precedence:
@@ -123,16 +157,16 @@ Responses are cached in SQLite for 24 hours. Failures are never cached.
 ```toml
 offline_policy        = "fail-closed"   # or "fail-open"
 noninteractive_policy = "deny"          # or "allow"
-unresolvable_policy   = "prompt"        # or "deny", "allow"
 cache_ttl_hours       = 24
+decision_ttl_days     = 90              # how long an approval lasts
 ```
 
 ```bash
-uv run openshield config          # show effective values and where each came from
+openshield config          # show effective values and where each came from
 ```
 
-The defaults are fail-closed. The cost of refusing is that you type
-`npm install` yourself; the cost of allowing is that you install unreviewed
+The defaults are fail-closed. The cost of refusing is that you run the
+command again with `OPENSHIELD_BYPASS=1`; the cost of allowing is that you install unreviewed
 code.
 
 Secrets are read from the environment only and are never written to the config
@@ -146,8 +180,11 @@ file.
 | --- | --- |
 | `0` | approved and installed, or passed through |
 | `10` | you rejected it |
-| `12` | blocked by policy — could not analyze, and the policy says refuse |
-| `20` | internal error |
+| `11` | blocked by an earlier rejection |
+| `12` | blocked by policy: every source failed, or there was no terminal to ask at |
+| `20` | OpenShield could not do its job; nothing was installed |
+
+After an approval, the exit code is npm's own.
 
 ---
 
@@ -175,19 +212,24 @@ These are true of the finished tool, not just of this version.
    OpenShield reports that it is not looking, and passes through. This is the
    largest gap between what the tool claims and what it does.
 
+6. **Some commands that download packages are not reviewed yet:** `npx`,
+   `npm exec`, `npm init <name>`, `npm link <name>`, `npm update` and
+   `npm audit fix`. `npx` and `npm init <name>` run what they download straight
+   away, so take particular care with those.
+
+7. **Only npm is intercepted.** yarn, pnpm and bun are not.
+
 ---
 
 ## Status
 
-Working: the full pipeline — resolve, collect, score, render, decide, execute —
-via `check` and `intercept`.
+Working: the full pipeline (resolve, collect, score, render, decide, execute),
+memory of past decisions, and automatic interception of npm installs.
 
 Not yet built:
 
-- **Decision memory and shell interception.** Today you invoke OpenShield
-  explicitly. Ambient interception of `npm install` ships together with memory
-  of what you already approved, because interception without memory re-prompts
-  you forever and that is how security tooling gets disabled.
+- **Review of `npx`, `npm exec`, `npm update` and similar commands.** See
+  [Limitations](#limitations).
 - **Offering the fix.** When an advisory names a fixed version, OpenShield
   prints it. It cannot yet install it for you.
 - **npm ecosystems other than npm, and platforms other than macOS.**
@@ -197,9 +239,12 @@ Not yet built:
 ## Development
 
 ```bash
-uv run pytest             
-uv run pytest -q --tb=no
+uv sync
+uv run pytest
 ```
+
+Tests never touch the network, your home directory or your real npm. More detail
+is in [docs/](docs/index.md).
 
 The scoring function is pure — no network, no clock, no randomness — and a test
 enforces that by parsing its imports. The same test covers the renderer, which
