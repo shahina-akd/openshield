@@ -19,7 +19,7 @@ from .resolve import resolve_all
 from .score import score
 from . import config
 from .decisions import audit, get_decision, save_decision
-from .project import current_project
+from .project import current_path, current_project
 
 
 def run_intercept(argv: list[str]) -> int:
@@ -62,8 +62,8 @@ def _intercept(argv: list[str]) -> int:
         # Explained from the stored score, without any network calls.
         for ref in blocked:
             print(render_blocked(ref, decisions[ref]))
-        audit("policy_block", detail=f"prior rejection: "
-                                     f"{', '.join(r.canonical for r in blocked)}")
+            audit("policy_block", ref=ref, project=project,
+                  detail="prior rejection")
         return PRIOR_REJECTION
 
     approved = [ref for ref, d in decisions.items()
@@ -73,6 +73,7 @@ def _intercept(argv: list[str]) -> int:
         # not re-checked, since new advisories would not be seen.
         for ref in approved:
             print(render_remembered(ref, decisions[ref]))
+            audit("remembered", ref=ref, project=project)
         return run_npm(inv.npm_args)
 
     evidence = collect(refs)
@@ -154,4 +155,5 @@ def _record_all(refs, project, action, assessments) -> None:
             ref, project, action,
             trust_score=assessment.score if assessment else None,
             scoring_version=assessment.scoring_version if assessment else None,
+            project_path=str(current_path()),
         )

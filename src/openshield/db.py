@@ -57,6 +57,22 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def schema_problems() -> list[str]:
+    """Columns this version needs that the database on disk does not have."""
+    def columns(conn, table):
+        return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+    expected = sqlite3.connect(":memory:")
+    try:
+        expected.executescript(_SCHEMA)
+        with session() as conn:
+            return [f"{table}.{column}" for table in ("decisions", "audit")
+                    for column in sorted(columns(expected, table)
+                                         - columns(conn, table))]
+    finally:
+        expected.close()
+
+
 @contextmanager
 def session():
     """Commit on success, roll back on error, and always close.

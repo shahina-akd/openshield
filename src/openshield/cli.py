@@ -1,6 +1,6 @@
 import typer
 
-from .exit_codes import INTERNAL_ERROR
+from .exit_codes import INTERNAL_ERROR, REJECTED
 from .collect import collect
 from .models import PackageRef, Unresolvable
 from .render import render_assessment, render_unresolvable
@@ -8,6 +8,13 @@ from .resolve import resolve_all
 from .score import score
 from .run import run_intercept
 from . import shim
+from . import config as settings       # `config` is a command below
+from .decisions import GLOBAL, list_decisions, revocable, revoke
+from .project import current_project
+from .render_status import (
+    render_doctor, render_history, render_revoke_warning, render_status,
+)
+from .status import gather, run_checks
 
 app = typer.Typer()
 
@@ -112,17 +119,63 @@ def _remove_block(rc) -> None:
 
 @app.command()
 def status():
-    raise typer.Exit(code=INTERNAL_ERROR)
+    """Show whether npm is being intercepted, and what is remembered."""
+    typer.echo(render_status(gather()))
 
 
 @app.command()
 def doctor():
-    raise typer.Exit(code=INTERNAL_ERROR)
+    """Check every part of the setup and say how to fix what is wrong."""
+    checks = run_checks()
+    typer.echo(render_doctor(checks))
+    if any(c.state == "fail" for c in checks):
+        raise typer.Exit(code=INTERNAL_ERROR)
 
 
 @app.command()
-def history():
-    raise typer.Exit(code=INTERNAL_ERROR)
+def history(
+    undo: str = typer.Option(None, "--revoke", metavar="PACKAGE",
+                             help="forget a decision, e.g. npm:lodash@4.17.11"),
+    everything: bool = typer.Option(False, "--all", help="include other projects"),
+):
+    """List remembered decisions, or undo one."""
+    project = current_project()
+    if undo is not None:
+        _revoke(undo, project)
+        return
+    entries = list_decisions(None if everything else project)
+    typer.echo(render_history(entries, project, settings.get("decision_ttl_days")))
+
+
+def _revoke(identity: str, project: str) -> None:
+    name, _, version = identity.removeprefix("npm:").rpartition("@")
+    try:
+        ref = PackageRef(name=name, version=version)
+    except ValueError:
+        raise typer.BadParameter(
+            f"{identity!r} is not a package and exact version, "
+            "such as npm:lodash@4.17.11")
+
+    entries = revocable(ref, project)
+    if not entries:
+        typer.echo(f"no decision about {ref.canonical} applies in this project "
+                   "(`openshield history --all` lists every project)", err=True)
+        raise typer.Exit(code=1)
+
+    warning = render_revoke_warning(entries)
+    if warning:
+        typer.echo(warning)
+        try:
+            confirmed = typer.confirm("revoke?")
+        except typer.Abort:              # Ctrl-C, or no terminal to ask at
+            confirmed = False
+        if not confirmed:
+            typer.echo("\nnothing was changed")
+            raise typer.Exit(code=REJECTED)
+
+    for entry in entries:
+        revoke(ref, GLOBAL if entry.decision.is_global else project)
+    typer.echo(f"revoked -- the next install of {ref.canonical} will ask again")
 
 @app.command()
 def check(specs: list[str] = typer.Argument(..., help="npm package specifiers")):

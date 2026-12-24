@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from . import db
 from .models import PackageRef, StoredDecision
@@ -65,6 +66,41 @@ def save_decision(ref: PackageRef, project: str, action: str, *,
             (now, action, project, ref.canonical, trust_score,
              scoring_version, None),
         )
+
+
+class HistoryEntry(NamedTuple):
+    ref: PackageRef
+    decision: StoredDecision
+    project: str
+
+
+def list_decisions(project: str | None = None) -> list[HistoryEntry]:
+    """Current decisions, newest first: all of them, or those that apply to
+    `project`. Global ones apply everywhere, so they are always included."""
+    where = "" if project is None else "WHERE project_id=? OR is_global=1 "
+    with db.session() as conn:
+        rows = conn.execute(
+            f"SELECT project_id, ecosystem, name, version, {_COLUMNS} "
+            f"FROM decisions {where}ORDER BY decided_at DESC",
+            () if project is None else (project,),
+        ).fetchall()
+
+    entries = []
+    for row in map(dict, rows):
+        owner = row.pop("project_id")
+        ref = PackageRef(**{k: row.pop(k) for k in ("ecosystem", "name", "version")})
+        entries.append(HistoryEntry(ref, StoredDecision(**row), owner))
+    return entries
+
+
+def revocable(ref: PackageRef, project: str) -> list[HistoryEntry]:
+    """What revoking `ref` here would delete.
+
+    A rejection at either scope is what blocks the package, so when there is
+    one, only rejections are removed.
+    """
+    found = [e for e in list_decisions(project) if e.ref == ref]
+    return [e for e in found if e.decision.action == "reject"] or found
 
 
 def revoke(ref: PackageRef, project: str) -> bool:
